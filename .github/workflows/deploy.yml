@@ -1,0 +1,66 @@
+name: 部署世界漫游到 GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: 校验、测试并构建前端产物
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码
+        uses: actions/checkout@v4
+
+      - name: 配置 Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 校验全球精选地点库
+        run: npm run validate:places
+
+      - name: 运行核心单元测试
+        run: npm run test:unit
+
+      - name: 构建生产版本
+        env:
+          # 请在 GitHub 仓库 Settings -> Secrets and variables -> Actions 中配置此 Secret
+          # 注意：构建注入的浏览器端密钥仍会在前端可见，务必在 Google Cloud 配置 HTTP 来源限制！
+          VITE_GOOGLE_MAPS_EMBED_API_KEY: ${{ secrets.VITE_GOOGLE_MAPS_EMBED_API_KEY }}
+        run: npm run build
+
+      - name: 配置 GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: 上传 Pages 构建产物
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    name: 发布至 GitHub Pages
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: 执行部署
+        id: deployment
+        uses: actions/deploy-pages@v4
